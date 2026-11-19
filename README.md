@@ -11,8 +11,9 @@ One of the use cases is to proxy the home-assistant container, so that the HACS 
 
 ## Features
 
-* A relatively small size of ~18MB
+* A lightweight image built upon alpine
 * Easy configuration via environment variables
+* IPv4 and IPv6 TCP transparent proxying
 * Decoupled from your main services, redirect rules are deleted when the container stops
 
 ## Usage
@@ -57,10 +58,12 @@ services:
       - PROXIED_UID=1099
       - PROXY_SERVER=127.0.0.1
       - PROXY_PORT=7897
+      # Optional IPv4/IPv6 redsocks listener addresses
+      # - LOCAL_IP=127.0.0.1
+      # - LOCAL_IP6=::1
       # Other optional variables available
       # - LOG_DEBUG=off
       # - LOG_INFO=on
-      # - LOCAL_IP=127.0.0.1
       # - LOCAL_PORT=17777
       # - PROXY_TYPE=socks5
     cap_add:

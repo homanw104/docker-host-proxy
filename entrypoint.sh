@@ -4,6 +4,7 @@
 LOG_DEBUG=${LOG_DEBUG:-off}
 LOG_INFO=${LOG_INFO:-on}
 LOCAL_IP=${LOCAL_IP:-127.0.0.1}
+LOCAL_IP6=${LOCAL_IP6:-::1}
 LOCAL_PORT=${LOCAL_PORT:-17777}
 PROXY_TYPE=${PROXY_TYPE:-socks5}
 
@@ -20,6 +21,7 @@ check_variables() {
     echo "- LOG_DEBUG=$LOG_DEBUG"
     echo "- LOG_INFO=$LOG_INFO"
     echo "- LOCAL_IP=$LOCAL_IP"
+    echo "- LOCAL_IP6=$LOCAL_IP6"
     echo "- LOCAL_PORT=$LOCAL_PORT"
     echo "- PROXY_TYPE=$PROXY_TYPE"
 }
@@ -41,6 +43,7 @@ setup_redsocks() {
 
     sed -i "s/\$LOG_DEBUG/$LOG_DEBUG/g" /etc/redsocks/redsocks.conf
     sed -i "s/\$LOG_INFO/$LOG_INFO/g" /etc/redsocks/redsocks.conf
+    sed -i "s/\$LOCAL_IP6/$LOCAL_IP6/g" /etc/redsocks/redsocks.conf
     sed -i "s/\$LOCAL_IP/$LOCAL_IP/g" /etc/redsocks/redsocks.conf
     sed -i "s/\$LOCAL_PORT/$LOCAL_PORT/g" /etc/redsocks/redsocks.conf
     sed -i "s/\$PROXY_TYPE/$PROXY_TYPE/g" /etc/redsocks/redsocks.conf
@@ -57,8 +60,9 @@ setup_redsocks() {
 setup_iptables() {
     echo "Setting up iptables rules..."
 
-    # Create new chain
+    # Create IPv4 and IPv6 chains
     chain_name=REDSOCKS-$LOCAL_PORT
+    chain_name_v6=REDSOCKS6-$LOCAL_PORT
     iptables -t nat -N $chain_name
 
     # Ignore LANs and some other reserved addresses
@@ -78,17 +82,30 @@ setup_iptables() {
 
     # Redirect tcp connections made by specific user to the chain
     iptables -t nat -A OUTPUT -p tcp -m owner --uid-owner $PROXIED_UID -j $chain_name
+
+    ip6tables -t nat -N $chain_name_v6
+    ip6tables -t nat -A $chain_name_v6 -d ::/128 -j RETURN
+    ip6tables -t nat -A $chain_name_v6 -d ::1/128 -j RETURN
+    ip6tables -t nat -A $chain_name_v6 -d ::ffff:0:0/96 -j RETURN
+    ip6tables -t nat -A $chain_name_v6 -d fc00::/7 -j RETURN
+    ip6tables -t nat -A $chain_name_v6 -d fe80::/10 -j RETURN
+    ip6tables -t nat -A $chain_name_v6 -d ff00::/8 -j RETURN
+    ip6tables -t nat -A $chain_name_v6 -p tcp -j REDIRECT --to-ports $LOCAL_PORT
+    ip6tables -t nat -A OUTPUT -p tcp -m owner --uid-owner $PROXIED_UID -j $chain_name_v6
 }
 
 cleanup() {
     # Delete redsocks-related iptables rules
-    iptables -t nat -D OUTPUT -p tcp -m owner --uid-owner $PROXIED_UID -j $chain_name
-    iptables -t nat -F $chain_name
-    iptables -t nat -X $chain_name
+    iptables -t nat -D OUTPUT -p tcp -m owner --uid-owner $PROXIED_UID -j $chain_name 2>/dev/null || true
+    ip6tables -t nat -D OUTPUT -p tcp -m owner --uid-owner $PROXIED_UID -j $chain_name_v6 2>/dev/null || true
+    iptables -t nat -F $chain_name 2>/dev/null || true
+    iptables -t nat -X $chain_name 2>/dev/null || true
+    ip6tables -t nat -F $chain_name_v6 2>/dev/null || true
+    ip6tables -t nat -X $chain_name_v6 2>/dev/null || true
 }
 
-trap 'code=$?; cleanup; exit $code' ERR # Clean up and return error code when there is an error
-trap 'cleanup; exit 143' SIGTERM        # Return 143 indicates a successful SIGTERM kill (e.g. `docker stop`)
+trap 'code=$?; trap - ERR; cleanup; exit $code' ERR # Clean up and return error code when there is an error
+trap 'cleanup; exit 143' SIGTERM                    # Return 143 indicates a successful SIGTERM kill (e.g. `docker stop`)
 
 check_variables
 check_port_avail
